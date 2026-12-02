@@ -30,7 +30,7 @@ def recv_line(conn):
     return bytes(data).split(b"\n", 1)[0].decode("utf-8", "replace")
 
 
-class FakeServer(object):
+class FakeServer:
     def __init__(self, family):
         self.family = family
         self.result = {}
@@ -90,22 +90,19 @@ def write_client_copy(host, port):
     }
     for name, value in replacements.items():
         source, count = re.subn(
-            r"^%s = .*$" % name,
-            "%s = %s" % (name, value),
+            rf"^{name} = .*$",
+            f"{name} = {value}",
             source,
             count=1,
             flags=re.M,
         )
         if count != 1:
-            raise AssertionError("missing constant %s" % name)
-    handle = tempfile.NamedTemporaryFile(
+            raise AssertionError(f"missing constant {name}")
+    with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", suffix=".py", delete=False
-    )
-    try:
+    ) as handle:
         handle.write(source)
-    finally:
-        handle.close()
-    return handle.name
+        return handle.name
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "client requires Linux /proc")

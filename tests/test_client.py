@@ -142,7 +142,7 @@ class MetricHelperTests(unittest.TestCase):
         self.assertEqual(addresses, {"192.168.1.3", "2001:db8::1"})
 
 
-class FakeStat(object):
+class FakeStat:
     def __init__(self, mode=0, dev=0, rdev=0):
         self.st_mode = mode
         self.st_dev = dev
@@ -217,6 +217,41 @@ class ConfigTests(unittest.TestCase):
     def test_invalid_port(self):
         with self.assertRaises(client.ConfigError):
             client.make_config(port=70000)
+
+    def test_non_integer_port(self):
+        with self.assertRaises(client.ConfigError):
+            client.make_config(port="abc")
+
+    def test_empty_server_or_username(self):
+        with self.assertRaises(client.ConfigError):
+            client.make_config(server="   ")
+        with self.assertRaises(client.ConfigError):
+            client.make_config(username="   ")
+
+    def test_newline_in_credentials(self):
+        with self.assertRaises(client.ConfigError):
+            client.make_config(password="pass\nword")
+
+
+class SamplerTests(unittest.TestCase):
+    def test_cpu_sampler(self):
+        samples = iter([(100, 80), (200, 130), (200, 130), None])
+        sampler = client.CpuSampler(reader=lambda: next(samples))
+        self.assertEqual(sampler.sample(), 0)
+        self.assertEqual(sampler.sample(), 50)
+        self.assertEqual(sampler.sample(), 0)
+        self.assertEqual(sampler.sample(), 0)
+
+    def test_network_sampler_moving_average_and_reset(self):
+        readings = iter([(1000, 500), (2000, 1500), (500, 200)])
+        sampler = client.NetworkSampler(
+            counter_reader=lambda _names: next(readings),
+            interface_scanner=lambda: ["eth0"],
+        )
+        self.assertEqual(sampler.sample(now=1.0), (0, 0, 1000, 500))
+        self.assertEqual(sampler.sample(now=2.0), (1000, 1000, 2000, 1500))
+        # Counter dropped -> instantaneous speed is 0, moving average of [1000, 0] is 500.
+        self.assertEqual(sampler.sample(now=3.0), (500, 500, 500, 200))
 
 
 if __name__ == "__main__":

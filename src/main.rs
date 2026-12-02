@@ -8,7 +8,7 @@ use clap::Parser;
 use socket2::{Domain, Protocol as SocketProtocol, Socket, Type};
 use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -35,11 +35,8 @@ async fn main() -> Result<()> {
     let cfg = config::Config::load(&args.config)?;
     let listen = cfg.listen.clone();
     let http_listen = cfg.http_listen.clone();
-    let hub = Arc::new(RwLock::new(hub::Hub::new(&cfg.servers)));
-    let state = api::AppState {
-        cfg: Arc::new(cfg),
-        hub: hub.clone(),
-    };
+    let hub = hub::SharedHub::new(&cfg.servers);
+    let state = api::AppState::new(Arc::new(cfg), hub.clone());
 
     let tcp_listener = bind_dual_stack(&listen).with_context(|| format!("bind tcp {listen}"))?;
     let http_listener =
@@ -112,24 +109,30 @@ fn bind(addr: &str) -> Result<TcpListener> {
 
 async fn shutdown_signal() {
     let ctrl_c = async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("failed to install Ctrl+C handler");
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            warn!(error = %err, "failed to install Ctrl+C handler");
+            std::future::pending::<()>().await;
+        }
     };
 
     #[cfg(unix)]
     let terminate = async {
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("failed to install SIGTERM handler")
-            .recv()
-            .await;
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => {
+                warn!(error = %err, "failed to install SIGTERM handler");
+                std::future::pending::<()>().await;
+            }
+        }
     };
 
     #[cfg(not(unix))]
     let terminate = std::future::pending::<()>();
 
     tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
+        () = ctrl_c => {},
+        () = terminate => {},
     }
 }

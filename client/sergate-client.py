@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """ServerStatus-Plus monitoring client for Linux.
 
 Reads metrics directly from /proc and /sys, authenticates against the Rust
@@ -35,34 +34,77 @@ AUTH_LIMIT = 4096
 REFRESH_INTERVAL = 60.0
 
 EXCLUDED_PREFIXES = (
-    "lo", "docker", "br-", "veth", "virbr", "tun", "tap", "wg", "tailscale",
-    "zt", "cni", "flannel", "podman", "lxc", "vmnet", "vnet", "macvlan",
-    "ipvlan", "ifb", "dummy",
+    "lo",
+    "docker",
+    "br-",
+    "veth",
+    "virbr",
+    "tun",
+    "tap",
+    "wg",
+    "tailscale",
+    "zt",
+    "cni",
+    "flannel",
+    "podman",
+    "lxc",
+    "vmnet",
+    "vnet",
+    "macvlan",
+    "ipvlan",
+    "ifb",
+    "dummy",
 )
 
-EXCLUDED_FS = frozenset((
-    "proc", "sysfs", "devtmpfs", "tmpfs", "devpts", "cgroup", "cgroup2",
-    "securityfs", "debugfs", "tracefs", "configfs", "pstore", "mqueue",
-    "hugetlbfs", "rpc_pipefs", "autofs", "overlay", "squashfs", "fusectl",
-    "bpf", "nfs", "nfs4", "cifs", "smb3", "sshfs", "9p", "ceph", "glusterfs",
-))
+EXCLUDED_FS = frozenset(
+    (
+        "proc",
+        "sysfs",
+        "devtmpfs",
+        "tmpfs",
+        "devpts",
+        "cgroup",
+        "cgroup2",
+        "securityfs",
+        "debugfs",
+        "tracefs",
+        "configfs",
+        "pstore",
+        "mqueue",
+        "hugetlbfs",
+        "rpc_pipefs",
+        "autofs",
+        "overlay",
+        "squashfs",
+        "fusectl",
+        "bpf",
+        "nfs",
+        "nfs4",
+        "cifs",
+        "smb3",
+        "sshfs",
+        "9p",
+        "ceph",
+        "glusterfs",
+    )
+)
 
 STOP = False
 
 
 class ConfigError(Exception):
-    pass
+    """Raised when client configuration is invalid."""
 
 
 class AuthError(Exception):
-    pass
+    """Raised when server authentication fails."""
 
 
 class ConnectError(Exception):
-    pass
+    """Raised when establishing a TCP connection fails."""
 
 
-class ClientConfig(object):
+class ClientConfig:
     __slots__ = ("server", "port", "username", "password")
 
     def __init__(self, server, port, username, password):
@@ -72,7 +114,7 @@ class ClientConfig(object):
         self.password = password
 
 
-class Logger(object):
+class Logger:
     def __init__(self, verbose=False):
         self.verbose = verbose
         self._last_error = None
@@ -88,13 +130,14 @@ class Logger(object):
     def error(self, message):
         now = time.monotonic()
         if message != self._last_error or now - self._last_error_at >= 30.0:
-            self._write("错误: " + message)
+            self._write(f"错误: {message}")
             self._last_error = message
             self._last_error_at = now
 
     @staticmethod
     def _write(message):
-        sys.stdout.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), message))
+        timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        sys.stdout.write(f"{timestamp} {message}\n")
         sys.stdout.flush()
 
 
@@ -113,8 +156,8 @@ def make_config(server=SERVER, port=PORT, username=USERNAME, password=PASSWORD):
 
     try:
         port = int(port)
-    except (TypeError, ValueError):
-        raise ConfigError("PORT 必须是整数")
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("PORT 必须是整数") from exc
     if not 1 <= port <= 65535:
         raise ConfigError("PORT 必须在 1-65535 之间")
 
@@ -145,7 +188,7 @@ def sleep_with_stop(seconds):
 
 def read_uptime():
     try:
-        with open("/proc/uptime", "r") as handle:
+        with open("/proc/uptime", "r", encoding="utf-8", errors="replace") as handle:
             return int(float(handle.readline().split()[0]))
     except (OSError, ValueError, IndexError):
         return 0
@@ -192,7 +235,7 @@ def memory_values(values):
 
 def read_memory():
     try:
-        with open("/proc/meminfo", "r") as handle:
+        with open("/proc/meminfo", "r", encoding="utf-8", errors="replace") as handle:
             values = parse_meminfo(handle)
     except OSError:
         return 0, 0, 0, 0
@@ -201,7 +244,7 @@ def read_memory():
 
 def read_cpu_sample():
     try:
-        with open("/proc/stat", "r") as handle:
+        with open("/proc/stat", "r", encoding="utf-8", errors="replace") as handle:
             parts = handle.readline().split()
     except OSError:
         return None
@@ -214,12 +257,13 @@ def read_cpu_sample():
     return sum(values), values[3] + values[4]
 
 
-class CpuSampler(object):
-    def __init__(self):
+class CpuSampler:
+    def __init__(self, reader=read_cpu_sample):
+        self._reader = reader
         self.previous = None
 
     def sample(self):
-        current = read_cpu_sample()
+        current = self._reader()
         if current is None:
             return 0
         if self.previous is None:
@@ -233,11 +277,7 @@ class CpuSampler(object):
         if total_delta <= 0:
             return 0
         usage = 100.0 * (total_delta - idle_delta) / total_delta
-        if usage < 0.0:
-            usage = 0.0
-        elif usage > 100.0:
-            usage = 100.0
-        return int(usage + 0.5)
+        return max(0, min(100, int(usage + 0.5)))
 
 
 def decode_mount(path):
@@ -249,9 +289,9 @@ def decode_mount(path):
         if (
             path[index] == "\\"
             and index + 3 < len(path)
-            and all(ch in "01234567" for ch in path[index + 1:index + 4])
+            and all(ch in "01234567" for ch in path[index + 1 : index + 4])
         ):
-            output.append(chr(int(path[index + 1:index + 4], 8)))
+            output.append(chr(int(path[index + 1 : index + 4], 8)))
             index += 4
         else:
             output.append(path[index])
@@ -312,7 +352,7 @@ def find_mounts():
         return []
 
 
-class DiskSampler(object):
+class DiskSampler:
     def __init__(self):
         self.mounts = []
         self.next_refresh = 0.0
@@ -348,14 +388,18 @@ def scan_interfaces():
             continue
         base = os.path.join("/sys/class/net", name)
         try:
-            with open(os.path.join(base, "type"), "r") as handle:
+            with open(os.path.join(base, "type"), "r", encoding="utf-8", errors="replace") as handle:
                 if handle.read().strip() != "1":
                     continue
             if not os.path.exists(os.path.join(base, "device")):
                 continue
-            with open(os.path.join(base, "ifindex"), "r") as handle:
+            with open(
+                os.path.join(base, "ifindex"), "r", encoding="utf-8", errors="replace"
+            ) as handle:
                 ifindex = int(handle.read().strip())
-            with open(os.path.join(base, "iflink"), "r") as handle:
+            with open(
+                os.path.join(base, "iflink"), "r", encoding="utf-8", errors="replace"
+            ) as handle:
                 iflink = int(handle.read().strip())
         except (OSError, ValueError):
             continue
@@ -366,7 +410,7 @@ def scan_interfaces():
 
 def read_network_counters(names):
     try:
-        with open("/proc/net/dev", "r") as handle:
+        with open("/proc/net/dev", "r", encoding="utf-8", errors="replace") as handle:
             next(handle, None)
             next(handle, None)
             selected = set(names) if names else None
@@ -395,8 +439,10 @@ def read_network_counters(names):
         return 0, 0
 
 
-class NetworkSampler(object):
-    def __init__(self):
+class NetworkSampler:
+    def __init__(self, counter_reader=read_network_counters, interface_scanner=scan_interfaces):
+        self._counter_reader = counter_reader
+        self._interface_scanner = interface_scanner
         self.auto_names = []
         self.next_refresh = 0.0
         self.previous = None
@@ -405,13 +451,14 @@ class NetworkSampler(object):
 
     def _interfaces(self, now):
         if not self.auto_names or now >= self.next_refresh:
-            self.auto_names = scan_interfaces()
+            self.auto_names = self._interface_scanner()
             self.next_refresh = now + REFRESH_INTERVAL
         return self.auto_names
 
-    def sample(self):
-        now = time.monotonic()
-        rx_total, tx_total = read_network_counters(self._interfaces(now))
+    def sample(self, now=None):
+        if now is None:
+            now = time.monotonic()
+        rx_total, tx_total = self._counter_reader(self._interfaces(now))
         rx_speed = 0
         tx_speed = 0
 
@@ -425,10 +472,8 @@ class NetworkSampler(object):
                     tx_speed = int((tx_total - previous_tx) / elapsed)
                 self.rx_history.append(rx_speed)
                 self.tx_history.append(tx_speed)
-                if self.rx_history:
-                    rx_speed = sum(self.rx_history) // len(self.rx_history)
-                if self.tx_history:
-                    tx_speed = sum(self.tx_history) // len(self.tx_history)
+                rx_speed = sum(self.rx_history) // len(self.rx_history)
+                tx_speed = sum(self.tx_history) // len(self.tx_history)
 
         self.previous = (now, rx_total, tx_total)
         return rx_speed, tx_speed, rx_total, tx_total
@@ -443,7 +488,7 @@ def decode_tcp_address(raw, is_ipv6):
     if is_ipv6:
         if len(data) != 16:
             return None
-        data = b"".join(data[index:index + 4][::-1] for index in range(0, 16, 4))
+        data = b"".join(data[index : index + 4][::-1] for index in range(0, 16, 4))
         try:
             address = ipaddress.IPv6Address(data)
         except ValueError:
@@ -458,7 +503,7 @@ def decode_tcp_address(raw, is_ipv6):
 
 
 def is_local_address(address):
-    return address in ("0.0.0.0", "::") or address == "::1" or address.startswith("127.")
+    return address in ("0.0.0.0", "::", "::1") or address.startswith("127.")
 
 
 def parse_tcp_port(entry):
@@ -517,7 +562,7 @@ def read_established_load():
     tables = []
     for path, is_ipv6 in (("/proc/net/tcp", False), ("/proc/net/tcp6", True)):
         try:
-            with open(path, "r") as handle:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
                 tables.append((handle.readlines(), is_ipv6))
         except OSError:
             continue
@@ -538,7 +583,7 @@ def connect(config):
             config.server, config.port, socket.AF_UNSPEC, socket.SOCK_STREAM
         )
     except OSError as exc:
-        raise ConnectError("解析地址失败: %s" % exc)
+        raise ConnectError(f"解析地址失败: {exc}") from exc
 
     last_error = None
     seen = set()
@@ -565,7 +610,7 @@ def connect(config):
 
     if last_error is None:
         raise ConnectError("没有可用地址")
-    raise ConnectError("无法连接 %s:%s: %s" % (config.server, config.port, last_error))
+    raise ConnectError(f"无法连接 {config.server}:{config.port}: {last_error}") from last_error
 
 
 def recv_until(sock, markers, limit=AUTH_LIMIT, timeout=AUTH_TIMEOUT):
@@ -588,9 +633,10 @@ def recv_until(sock, markers, limit=AUTH_LIMIT, timeout=AUTH_TIMEOUT):
 def authenticate(sock, config):
     greeting = recv_until(sock, ("Authentication required",))
     if "Authentication required" not in greeting:
-        raise AuthError("服务端未请求认证: %s" % greeting.strip()[:200])
+        raise AuthError(f"服务端未请求认证: {greeting.strip()[:200]}")
 
-    sock.sendall((config.username + ":" + config.password + "\n").encode("utf-8"))
+    credentials = f"{config.username}:{config.password}\n".encode("utf-8")
+    sock.sendall(credentials)
     response = recv_until(
         sock,
         ("Authentication failed", "Only one connection", "IPv4", "IPv6"),
@@ -598,7 +644,7 @@ def authenticate(sock, config):
     if "Authentication failed" in response or "Only one connection" in response:
         raise AuthError(response.strip() or "认证失败")
     if "Authentication successful" not in response:
-        raise AuthError("认证未完成: %s" % response.strip()[:200])
+        raise AuthError(f"认证未完成: {response.strip()[:200]}")
 
 
 def build_payload(cpu_sampler, network_sampler, disk_sampler):
@@ -634,7 +680,7 @@ def run(config, once, logger):
             sock = connect(config)
             authenticate(sock, config)
             sock.settimeout(SEND_TIMEOUT)
-            logger.info("已连接 %s:%s" % (config.server, config.port))
+            logger.info(f"已连接 {config.server}:{config.port}")
             backoff = RECONNECT_MIN
             deadline = time.monotonic()
 
@@ -654,9 +700,9 @@ def run(config, once, logger):
                 else:
                     deadline = time.monotonic()
         except AuthError as exc:
-            logger.error("认证失败: %s" % exc)
+            logger.error(f"认证失败: {exc}")
         except (ConnectError, OSError) as exc:
-            logger.error("连接异常: %s" % exc)
+            logger.error(f"连接异常: {exc}")
         except KeyboardInterrupt:
             return 0
         finally:
@@ -679,11 +725,13 @@ def main(argv=None):
         description="ServerStatus-Plus monitoring client (Linux /proc)"
     )
     parser.add_argument(
-        "--once", action="store_true",
+        "--once",
+        action="store_true",
         help="采集并发送一次后退出（用于测试）",
     )
     parser.add_argument(
-        "--verbose", action="store_true",
+        "--verbose",
+        action="store_true",
         help="输出每次上报的详细内容",
     )
     args = parser.parse_args(argv)
@@ -696,7 +744,7 @@ def main(argv=None):
     try:
         config = build_config()
     except ConfigError as exc:
-        sys.stderr.write("配置错误: %s\n" % exc)
+        sys.stderr.write(f"配置错误: {exc}\n")
         return 2
 
     install_signal_handlers()

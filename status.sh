@@ -10,9 +10,8 @@ export PATH
 #=================================================
 
 # 每次修改本脚本后递增 sh_ver
-sh_ver="2.3.0"
-filepath=$(cd "$(dirname "$0")"; pwd)
-file_1=$(echo -e "${filepath}"|awk -F "$0" '{print $1}')
+sh_ver="2.3.1"
+filepath="$(cd "$(dirname "$0")" && pwd)"
 file="/usr/local/ServerStatus"
 server_file="/usr/local/ServerStatus/server"
 server_conf="/usr/local/ServerStatus/server/config.json"
@@ -99,20 +98,20 @@ Fetch_Script_Version(){
 check_sys(){
 	if [[ -f /etc/redhat-release ]]; then
 		release="centos"
-	elif cat /etc/issue | grep -q -E -i "debian"; then
+	elif grep -q -E -i "debian" /etc/issue 2>/dev/null; then
 		release="debian"
-	elif cat /etc/issue | grep -q -E -i "ubuntu"; then
+	elif grep -q -E -i "ubuntu" /etc/issue 2>/dev/null; then
 		release="ubuntu"
-	elif cat /etc/issue | grep -q -E -i "centos|red hat|redhat"; then
+	elif grep -q -E -i "centos|red hat|redhat" /etc/issue 2>/dev/null; then
 		release="centos"
-	elif cat /proc/version | grep -q -E -i "debian"; then
+	elif grep -q -E -i "debian" /proc/version 2>/dev/null; then
 		release="debian"
-	elif cat /proc/version | grep -q -E -i "ubuntu"; then
+	elif grep -q -E -i "ubuntu" /proc/version 2>/dev/null; then
 		release="ubuntu"
-	elif cat /proc/version | grep -q -E -i "centos|red hat|redhat"; then
+	elif grep -q -E -i "centos|red hat|redhat" /proc/version 2>/dev/null; then
 		release="centos"
-    fi
-	bit=`uname -m`
+	fi
+	bit="$(uname -m)"
 }
 check_installed_server_status(){
 	[[ ! -e "${server_file}/sergate" ]] && echo -e "${Error} ServerStatus 服务端没有安装，请检查 !" && exit 1
@@ -144,10 +143,10 @@ check_installed_client_status(){
 	fi
 }
 check_pid_server(){
-	PID=`ps -ef| grep -E '(^|/)sergate( |$)'| grep -v grep| grep -v ".sh"| grep -v "init.d"| grep -v "service"| awk '{print $2}'`
+	PID="$(ps -ef | grep -E '(^|/)sergate( |$)' | grep -v grep | grep -v ".sh" | grep -v "init.d" | grep -v "service" | awk '{print $2}')"
 }
 check_pid_client(){
-	PID=`ps -ef| grep "sergate-client"| grep -v grep| grep -v ".sh"| grep -v "init.d"| grep -v "service"| awk '{print $2}'`
+	PID="$(ps -ef | grep "sergate-client" | grep -v grep | grep -v ".sh" | grep -v "init.d" | grep -v "service" | awk '{print $2}')"
 }
 Download_Server_Status_server(){
 	cd "/tmp"
@@ -161,9 +160,8 @@ Download_Server_Status_server(){
 		echo -e "${Error} ServerStatus 服务端下载失败 !" && exit 1
 	fi
 	[[ ! -s "sergate" ]] && echo -e "${Error} ServerStatus 服务端下载失败 !" && exit 1
-	cd "${file_1}"
-	[[ ! -e "${file}" ]] && mkdir "${file}"
-	[[ ! -e "${server_file}" ]] && mkdir "${server_file}"
+	cd "${filepath}" || exit 1
+	mkdir -p "${server_file}"
 	[[ -e "${server_file}/sergate" ]] && mv "${server_file}/sergate" "${server_file}/sergate1"
 	mv "/tmp/sergate" "${server_file}/sergate"
 	chmod +x "${server_file}/sergate"
@@ -189,9 +187,8 @@ Download_Server_Status_client(){
 		rm -f "/tmp/sergate-client.py"
 		exit 1
 	fi
-	cd "${file_1}"
-	[[ ! -e "${file}" ]] && mkdir "${file}"
-	[[ ! -e "${client_file}" ]] && mkdir "${client_file}"
+	cd "${filepath}" || exit 1
+	mkdir -p "${client_file}"
 	[[ -e "${client_script}" ]] && mv "${client_script}" "${client_script}1"
 	mv "/tmp/sergate-client.py" "${client_script}"
 	chmod 755 "${client_script}"
@@ -228,7 +225,7 @@ Service_Server_Status_server(){
 		local was_running=0
 		if [[ -e /etc/init.d/status-server ]]; then
 			check_pid_server
-			if [[ ! -z "${PID}" ]]; then
+			if [[ -n "${PID}" ]]; then
 				was_running=1
 				/etc/init.d/status-server stop >/dev/null 2>&1 || true
 			fi
@@ -271,7 +268,7 @@ Service_Server_Status_client(){
 		local was_running=0
 		if [[ -e /etc/init.d/status-client ]]; then
 			check_pid_client
-			if [[ ! -z "${PID}" ]]; then
+			if [[ -n "${PID}" ]]; then
 				was_running=1
 				/etc/init.d/status-client stop >/dev/null 2>&1 || true
 			fi
@@ -303,7 +300,7 @@ Service_Server_Status_client(){
 	fi
 }
 Write_server_config(){
-	cat > ${server_conf}<<-EOF
+	cat > "${server_conf}"<<-EOF
 {
   "listen": ":${server_port_s}",
   "http_listen": ":${server_http_port_s}",
@@ -582,8 +579,8 @@ List_ServerStatus_server(){
 		fi
 		conf_list_all=${conf_list_all}"用户名: ${Green_font_prefix}"${now_text_username}"${Font_color_suffix} 密码: ${Green_font_prefix}"${now_text_password}"${Font_color_suffix} 节点名: ${Green_font_prefix}"${now_text_name}"${Font_color_suffix} 类型: ${Green_font_prefix}"${now_text_type}"${Font_color_suffix} 位置: ${Green_font_prefix}"${now_text_location}"${Font_color_suffix} 状态: ${Green_font_prefix}"${now_text_disabled_status}"${Font_color_suffix}\n"
 	done
-	echo && echo -e "节点总数 ${Green_font_prefix}"${conf_text_total}"${Font_color_suffix}"
-	echo -e ${conf_list_all}
+	echo && echo -e "节点总数 ${Green_font_prefix}${conf_text_total}${Font_color_suffix}"
+	echo -e "${conf_list_all}"
 }
 Check_server_config(){
 	if [[ ! -e "${server_conf}" ]]; then
@@ -598,7 +595,7 @@ Jq_edit(){
 	shift
 	local tmp
 	tmp="$(mktemp)"
-	if ${jq_file} "$@" "$filter" "${server_conf}" > "${tmp}" && ${jq_file} empty "${tmp}" >/dev/null 2>&1; then
+	if "${jq_file}" "$@" "$filter" "${server_conf}" > "${tmp}" && "${jq_file}" empty "${tmp}" >/dev/null 2>&1; then
 		mv "${tmp}" "${server_conf}"
 	else
 		rm -f "${tmp}"
@@ -718,10 +715,11 @@ Modify_ServerStatus_server_disabled(){
 	echo -e "请输入要修改的节点用户名"
 	read -e -p "(默认: 取消):" manually_username
 	[[ -z "${manually_username}" ]] && echo -e "已取消..." && exit 1
-	local old
-	old="$(${jq_file} -r --arg u "${manually_username}" '(.servers[]? | select(.username == $u) | .disabled) // empty' "${server_conf}")"
-	[[ -z "${old}" ]] && echo -e "${Error} 请输入正确的节点用户名 !" && exit 1
-	Jq_edit '(.servers[] | select(.username == $u) | .disabled) |= not' --arg u "${manually_username}"
+	local exists old
+	exists="$("${jq_file}" -r --arg u "${manually_username}" '.servers[]? | select(.username == $u) | .username' "${server_conf}")"
+	[[ -z "${exists}" ]] && echo -e "${Error} 请输入正确的节点用户名 !" && exit 1
+	old="$("${jq_file}" -r --arg u "${manually_username}" '.servers[]? | select(.username == $u) | (.disabled // false)' "${server_conf}")"
+	Jq_edit '(.servers[] | select(.username == $u) | .disabled) |= ((. // false) | not)' --arg u "${manually_username}"
 	if [[ "${old}" == "true" ]]; then
 		echo -e "${Info} 修改成功 [ 原禁用状态: true, 新禁用状态: false ]"
 	else
@@ -736,16 +734,16 @@ Set_ServerStatus_client(){
 	Restart_ServerStatus_client
 }
 Install_jq(){
-	if [[ ! -e ${jq_file} ]]; then
+	if [[ ! -e "${jq_file}" ]]; then
 		case "${bit}" in
 			x86_64|amd64) jq_bin="jq-linux-amd64" ;;
 			aarch64|arm64) jq_bin="jq-linux-arm64" ;;
 			i386|i686) jq_bin="jq-linux-i386" ;;
 			*) jq_bin="jq-linux-amd64" ;;
 		esac
-		wget --no-check-certificate "https://github.com/jqlang/jq/releases/download/jq-1.7.1/${jq_bin}" -O ${jq_file}
-		[[ ! -s ${jq_file} ]] && echo -e "${Error} JQ解析器 下载失败，请检查 !" && exit 1
-		chmod +x ${jq_file}
+		wget --no-check-certificate "https://github.com/jqlang/jq/releases/download/jq-1.7.1/${jq_bin}" -O "${jq_file}"
+		[[ ! -s "${jq_file}" ]] && echo -e "${Error} JQ解析器 下载失败，请检查 !" && exit 1
+		chmod +x "${jq_file}"
 		echo -e "${Info} JQ解析器 安装完成，继续..."
 	else
 		echo -e "${Info} JQ解析器 已安装，继续..."
@@ -787,7 +785,7 @@ Install_ServerStatus_client(){
 Update_ServerStatus_server(){
 	check_installed_server_status
 	check_pid_server
-	[[ ! -z ${PID} ]] && Service_Control status-server stop
+	[[ -n "${PID}" ]] && Service_Control status-server stop
 	Download_Server_Status_server
 	Service_Server_Status_server
 	Start_ServerStatus_server
@@ -806,7 +804,7 @@ Update_ServerStatus_client(){
 		cp -f "${client_script}" "${old_settings}"
 	fi
 	check_pid_client
-	[[ ! -z ${PID} ]] && Service_Control status-client stop
+	[[ -n "${PID}" ]] && Service_Control status-client stop
 	Download_Server_Status_client
 	if [[ -e "${old_settings}" ]]; then
 		Preserve_client_settings "${old_settings}" || exit 1
@@ -822,7 +820,7 @@ Start_ServerStatus_server(){
 	check_installed_server_status
 	Check_server_config
 	check_pid_server
-	[[ ! -z ${PID} ]] && echo -e "${Error} ServerStatus 正在运行，请检查 !" && exit 1
+	[[ -n "${PID}" ]] && echo -e "${Error} ServerStatus 正在运行，请检查 !" && exit 1
 	Service_Control status-server start
 }
 Stop_ServerStatus_server(){
@@ -834,7 +832,7 @@ Stop_ServerStatus_server(){
 Restart_ServerStatus_server(){
 	check_installed_server_status
 	check_pid_server
-	[[ ! -z ${PID} ]] && Service_Control status-server stop
+	[[ -n "${PID}" ]] && Service_Control status-server stop
 	Service_Control status-server start
 }
 Uninstall_ServerStatus_server(){
@@ -850,7 +848,7 @@ Uninstall_ServerStatus_server(){
 			systemd_available && systemctl daemon-reload >/dev/null 2>&1 || true
 		fi
 		check_pid_server
-		[[ ! -z $PID ]] && kill -9 ${PID}
+		[[ -n "${PID}" ]] && kill -9 ${PID}
 		if client_installed; then
 			rm -rf "${server_file}"
 		else
@@ -869,7 +867,7 @@ Start_ServerStatus_client(){
 	check_client_script
 	check_python3
 	check_pid_client
-	[[ ! -z ${PID} ]] && echo -e "${Error} ServerStatus 正在运行，请检查 !" && exit 1
+	[[ -n "${PID}" ]] && echo -e "${Error} ServerStatus 正在运行，请检查 !" && exit 1
 	Service_Control status-client start
 }
 Stop_ServerStatus_client(){
@@ -883,7 +881,7 @@ Restart_ServerStatus_client(){
 	check_installed_client_status
 	check_client_script
 	check_pid_client
-	[[ ! -z ${PID} ]] && Service_Control status-client stop
+	[[ -n "${PID}" ]] && Service_Control status-client stop
 	Service_Control status-client start
 }
 Uninstall_ServerStatus_client(){
@@ -899,7 +897,7 @@ Uninstall_ServerStatus_client(){
 			systemd_available && systemctl daemon-reload >/dev/null 2>&1 || true
 		fi
 		check_pid_client
-		[[ ! -z $PID ]] && kill -9 ${PID}
+		[[ -n "${PID}" ]] && kill -9 ${PID}
 		if [[ -e "${server_file}/sergate" ]]; then
 			rm -rf "${client_file}"
 		else
@@ -933,9 +931,9 @@ View_client_Log(){
 		journalctl -u status-client -f
 		return
 	fi
-	[[ ! -e ${client_log_file} ]] && touch ${client_log_file}
+	[[ ! -e "${client_log_file}" ]] && touch "${client_log_file}"
 	echo && echo -e "${Tip} 按 ${Red_font_prefix}Ctrl+C${Font_color_suffix} 终止查看日志" && echo -e "如果需要查看完整日志内容，请用 ${Red_font_prefix}cat ${client_log_file}${Font_color_suffix} 命令。" && echo
-	tail -f ${client_log_file}
+	tail -f "${client_log_file}"
 }
 View_server_Log(){
 	if systemd_available && [[ -f /etc/systemd/system/status-server.service ]]; then
@@ -943,9 +941,9 @@ View_server_Log(){
 		journalctl -u status-server -f
 		return
 	fi
-	[[ ! -e ${server_log_file} ]] && touch ${server_log_file}
+	[[ ! -e "${server_log_file}" ]] && touch "${server_log_file}"
 	echo && echo -e "${Tip} 按 ${Red_font_prefix}Ctrl+C${Font_color_suffix} 终止查看日志" && echo -e "如果需要查看完整日志内容，请用 ${Red_font_prefix}cat ${server_log_file}${Font_color_suffix} 命令。" && echo
-	tail -f ${server_log_file}
+	tail -f "${server_log_file}"
 }
 Update_Shell(){
 	sh_new_ver=$(Fetch_Script_Version)
@@ -987,7 +985,7 @@ echo && echo -e "  ServerStatus 一键安装管理脚本 ${Red_font_prefix}[v${s
  ${Green_font_prefix}10.${Font_color_suffix} 切换为 服务端菜单" && echo
 if client_installed; then
 	check_pid_client
-	if [[ ! -z "${PID}" ]]; then
+	if [[ -n "${PID}" ]]; then
 		echo -e " 当前状态: 客户端 ${Green_font_prefix}已安装${Font_color_suffix} 并 ${Green_font_prefix}已启动${Font_color_suffix}"
 	else
 		echo -e " 当前状态: 客户端 ${Green_font_prefix}已安装${Font_color_suffix} 但 ${Red_font_prefix}未启动${Font_color_suffix}"
@@ -1077,7 +1075,7 @@ echo && echo -e "  ServerStatus 一键安装管理脚本 ${Red_font_prefix}[v${s
  ${Green_font_prefix}10.${Font_color_suffix} 切换为 客户端菜单" && echo
 if [[ -e "${server_file}/sergate" ]]; then
 	check_pid_server
-	if [[ ! -z "${PID}" ]]; then
+	if [[ -n "${PID}" ]]; then
 		echo -e " 当前状态: 服务端 ${Green_font_prefix}已安装${Font_color_suffix} 并 ${Green_font_prefix}已启动${Font_color_suffix}"
 	else
 		echo -e " 当前状态: 服务端 ${Green_font_prefix}已安装${Font_color_suffix} 但 ${Red_font_prefix}未启动${Font_color_suffix}"

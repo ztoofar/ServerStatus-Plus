@@ -1,8 +1,7 @@
-use crate::hub::{ConnectError, Hub, Update};
+use crate::hub::{ConnectError, IpFamily, SharedHub, Update};
 use anyhow::{Context, Result, anyhow};
 use futures_util::{SinkExt, StreamExt};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
@@ -13,11 +12,15 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_LINE: usize = 64 * 1024;
 
-pub async fn run(listener: TcpListener, hub: Arc<RwLock<Hub>>) {
+const AUTH_PROMPT: &str = "Authentication required:";
+const AUTH_FAILED: &str = "Authentication failed. Access denied.";
+const AUTH_SUCCESS: &str = "Authentication successful. Access granted.";
+const SINGLE_CONN_ONLY: &str = "Only one connection per user allowed.";
+
+pub async fn run(listener: TcpListener, hub: SharedHub) {
     let addr = listener
         .local_addr()
-        .map(|addr| addr.to_string())
-        .unwrap_or_else(|_| "<unknown>".to_string());
+        .map_or_else(|_| "<unknown>".to_string(), |addr| addr.to_string());
     info!(%addr, "tcp listening");
 
     loop {
@@ -38,13 +41,13 @@ pub async fn run(listener: TcpListener, hub: Arc<RwLock<Hub>>) {
     }
 }
 
-async fn handle(stream: TcpStream, peer: SocketAddr, hub: Arc<RwLock<Hub>>) -> Result<()> {
+async fn handle(stream: TcpStream, peer: SocketAddr, hub: SharedHub) -> Result<()> {
     let _ = stream.set_nodelay(true);
     let via = family(&peer);
     let mut framed = Framed::new(stream, LinesCodec::new_with_max_length(MAX_LINE));
 
     framed
-        .send("Authentication required:".to_string())
+        .send(AUTH_PROMPT.to_string())
         .await
         .context("send auth greeting")?;
 
@@ -54,46 +57,32 @@ async fn handle(stream: TcpStream, peer: SocketAddr, hub: Arc<RwLock<Hub>>) -> R
         .context("connection closed")??;
 
     let Some((username, password)) = line.split_once(':') else {
-        let _ = framed
-            .send("Authentication failed. Access denied.".to_string())
-            .await;
+        let _ = framed.send(AUTH_FAILED.to_string()).await;
         warn!(%peer, "malformed authentication line");
         return Ok(());
     };
 
-    let auth = hub.read().unwrap().authenticate(username.trim(), password);
-    let Some((index, id, username)) = auth else {
-        let _ = framed
-            .send("Authentication failed. Access denied.".to_string())
-            .await;
+    let Some((index, id, username)) = hub.authenticate(username.trim(), password) else {
+        let _ = framed.send(AUTH_FAILED.to_string()).await;
         warn!(%peer, "authentication failed");
         return Ok(());
     };
 
-    // Do not hold the lock guard across the await below.
-    let connect_result = hub.write().unwrap().connect(index, via);
-    match connect_result {
+    match hub.connect(index, via) {
         Ok(()) => {}
         Err(ConnectError::AlreadyConnected) => {
-            let _ = framed
-                .send("Only one connection per user allowed.".to_string())
-                .await;
+            let _ = framed.send(SINGLE_CONN_ONLY.to_string()).await;
             return Ok(());
         }
         Err(ConnectError::Unknown) => return Err(anyhow!("unknown node")),
     }
 
     let result = async {
+        framed.send(AUTH_SUCCESS.to_string()).await?;
         framed
-            .send("Authentication successful. Access granted.".to_string())
+            .send(format!("You are connecting via: {}", via.label()))
             .await?;
-        let mode = if via == "v6" {
-            "You are connecting via: IPv6"
-        } else {
-            "You are connecting via: IPv4"
-        };
-        framed.send(mode.to_string()).await?;
-        info!(%peer, %username, via, %id, "client connected");
+        info!(%peer, %username, via = via.as_str(), %id, "client connected");
 
         loop {
             let line = timeout(IDLE_TIMEOUT, framed.next())
@@ -111,29 +100,27 @@ async fn handle(stream: TcpStream, peer: SocketAddr, hub: Arc<RwLock<Hub>>) -> R
                     continue;
                 }
                 match serde_json::from_str::<Update>(payload) {
-                    Ok(update) => hub.write().unwrap().update(index, &update),
+                    Ok(update) => hub.update(index, &update),
                     Err(err) => warn!(%username, error = %err, "invalid update json"),
                 }
             } else if line == "logout" {
                 info!(%username, "client logout");
                 return Ok(());
-            } else if line.starts_with("pong") {
-                continue;
-            } else {
+            } else if !line.starts_with("pong") {
                 debug!(%username, command = %line, "unknown command");
             }
         }
     }
     .await;
 
-    hub.write().unwrap().disconnect(index);
+    hub.disconnect(index);
     result
 }
 
-fn family(peer: &SocketAddr) -> &'static str {
+const fn family(peer: &SocketAddr) -> IpFamily {
     match peer.ip() {
-        IpAddr::V4(_) => "v4",
-        IpAddr::V6(ip) if ip.to_ipv4_mapped().is_some() => "v4",
-        IpAddr::V6(_) => "v6",
+        IpAddr::V4(_) => IpFamily::V4,
+        IpAddr::V6(ip) if ip.to_ipv4_mapped().is_some() => IpFamily::V4,
+        IpAddr::V6(_) => IpFamily::V6,
     }
 }

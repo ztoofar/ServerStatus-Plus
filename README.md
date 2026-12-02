@@ -105,7 +105,8 @@ tail -f /tmp/serverstatus_client.log
 改完后重启：
 
 ```bash
-service status-server restart
+systemctl restart status-server   # systemd 环境
+# 或：service status-server restart
 ```
 
 ### 客户端
@@ -125,7 +126,7 @@ PASSWORD = "password"
 - 上报间隔固定为 1 秒。
 - 负载：实际连接本机监听端口（LISTEN）的唯一远端 IPv4/IPv6 地址数，本机主动发起的出站连接不计入；排除 `127.0.0.0/8`、`::1` 等本地地址。
 
-## 构建与测试
+## 构建、测试与规范
 
 需要 Rust 1.85+；前端是静态文件，无需 Node.js/npm；客户端无需编译。
 
@@ -137,6 +138,8 @@ cargo zigbuild --release --target aarch64-unknown-linux-musl
 
 `bin/sergate-linux-{amd64,arm64}` 是安装脚本使用的预编译产物；修改服务端或 `web/` 后必须重建并提交。
 
+测试：
+
 ```bash
 cargo test
 python tests/test_client.py
@@ -147,9 +150,20 @@ target/release/sergate -c tests/fixtures/smoke-config.json
 python -I tests/smoke_test.py
 ```
 
+代码规范与静态检查（规则见 `.editorconfig`、`rustfmt.toml`、`pyproject.toml`、`Cargo.toml`）：
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+ruff check client/ tests/           # 可选（面向 Python 3.6+ 标准库）
+bash -n status.sh
+```
+
 ## 维护
 
-修改 `status.sh` 后必须递增文件顶部的 `sh_ver`。
+- 修改 `status.sh` 后必须递增文件顶部的 `sh_ver`。
+- 修改 `src/` 或 `web/` 后必须重新构建并提交 `bin/sergate-linux-{amd64,arm64}`。
+- 提交前确保 `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 与 `python tests/test_client.py` 全部通过。
 
 ## License
 

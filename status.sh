@@ -10,7 +10,7 @@ export PATH
 #=================================================
 
 # 每次修改本脚本后递增 sh_ver
-sh_ver="2.3.1"
+sh_ver="2.3.2"
 filepath="$(cd "$(dirname "$0")" && pwd)"
 file="/usr/local/ServerStatus"
 server_file="/usr/local/ServerStatus/server"
@@ -142,11 +142,36 @@ check_installed_client_status(){
 		exit 1
 	fi
 }
+ps_full(){
+	ps -efww 2>/dev/null || ps -ef
+}
+check_pid_systemd(){
+	local name="$1"
+	if systemd_available && [[ -f "/etc/systemd/system/${name}.service" ]]; then
+		if systemctl is-active --quiet "${name}" 2>/dev/null; then
+			local main_pid
+			main_pid="$(systemctl show -p MainPID --value "${name}" 2>/dev/null)"
+			if [[ -n "${main_pid}" && "${main_pid}" != "0" ]]; then
+				PID="${main_pid}"
+				return 0
+			fi
+		fi
+	fi
+	return 1
+}
 check_pid_server(){
-	PID="$(ps -ef | grep -E '(^|/)sergate( |$)' | grep -v grep | grep -v ".sh" | grep -v "init.d" | grep -v "service" | awk '{print $2}')"
+	PID=""
+	if check_pid_systemd "status-server"; then
+		return 0
+	fi
+	PID="$(ps_full | grep -E '(^|/)sergate( |$)' | grep -v grep | grep -v '\.sh' | grep -v 'init\.d' | grep -v 'service' | awk '{print $2}')"
 }
 check_pid_client(){
-	PID="$(ps -ef | grep "sergate-client" | grep -v grep | grep -v ".sh" | grep -v "init.d" | grep -v "service" | awk '{print $2}')"
+	PID=""
+	if check_pid_systemd "status-client"; then
+		return 0
+	fi
+	PID="$(ps_full | grep 'sergate-client' | grep -v grep | grep -v '\.sh' | grep -v 'init\.d' | grep -v 'service' | awk '{print $2}')"
 }
 Download_Server_Status_server(){
 	cd "/tmp"

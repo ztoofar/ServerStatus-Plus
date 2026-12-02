@@ -27,8 +27,8 @@ fi
 RETVAL=0
 
 check_running(){
-	PID=`ps -ef |grep "${NAME_BIN}" |grep -v "grep" |grep -v "init.d" |grep -v "service" |awk '{print $2}'`
-	if [[ ! -z ${PID} ]]; then
+	PID="$((ps -efww 2>/dev/null || ps -ef) | grep "${NAME_BIN}" | grep -v "grep" | grep -v "init\.d" | grep -v "service" | awk '{print $2}')"
+	if [[ -n "${PID}" ]]; then
 		return 0
 	else
 		return 1
